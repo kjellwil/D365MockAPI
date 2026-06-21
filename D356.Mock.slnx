@@ -1,1 +1,5 @@
-<Solution />
+<Solution>
+  <Project Path="D365.Client/D365.Client.csproj" />
+  <Project Path="D365.MockApi.Cli/D365.MockApi.Cli.csproj" />
+  <Project Path="D365.MockAPI/D365.MockApi.csproj" />
+</Solution>
