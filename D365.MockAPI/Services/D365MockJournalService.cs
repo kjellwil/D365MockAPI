@@ -1,8 +1,9 @@
-namespace D365.MockApi.Services;
 
 using System.Text.Json;
 using D365.MockApi.Exceptions;
 using D365.MockApi.Models;
+
+namespace D365.MockApi.Services;
 
 public class D365MockJournalService : IJournalService
 {
@@ -27,8 +28,7 @@ public class D365MockJournalService : IJournalService
     {
         await _requestLogger.LogAsync("POST /data/LedgerJournalHeaders", body, hasAuthorizationHeader);
 
-        if (_stateService.ShouldFail())
-        {
+        if (_stateService.ShouldFail()) {
             _stateService.RecordCall("POST /data/LedgerJournalHeaders", 500);
             throw new MockFailureException("Simulated failure (FailAllCalls or FailNextCall)");
         }
@@ -36,8 +36,7 @@ public class D365MockJournalService : IJournalService
         var batchNumber = GenerateBatchNumber();
         var baseUrl = _configuration["MockSettings:BaseUrl"] ?? "http://mock-d365";
 
-        var response = new LedgerJournalHeaderResponse
-        {
+        var response = new LedgerJournalHeaderResponse {
             ODataContext = $"{baseUrl}/data/$metadata#LedgerJournalHeaders/$entity",
             ODataEtag = $"W/\"{GenerateEtag()}\"",
             JournalBatchNumber = batchNumber,
@@ -60,8 +59,7 @@ public class D365MockJournalService : IJournalService
     {
         await _requestLogger.LogAsync("POST /data/LedgerJournalLines", body, hasAuthorizationHeader);
 
-        if (_stateService.ShouldFail())
-        {
+        if (_stateService.ShouldFail()) {
             _stateService.RecordCall("POST /data/LedgerJournalLines", 500);
             throw new MockFailureException("Simulated failure (FailAllCalls or FailNextCall)");
         }
@@ -69,8 +67,7 @@ public class D365MockJournalService : IJournalService
         var lineNumber = (decimal)Interlocked.Increment(ref _lineCounter);
         var baseUrl = _configuration["MockSettings:BaseUrl"] ?? "http://mock-d365";
 
-        var response = new LedgerJournalLineResponse
-        {
+        var response = new LedgerJournalLineResponse {
             ODataContext = $"{baseUrl}/data/$metadata#LedgerJournalLines/$entity",
             ODataEtag = $"W/\"{GenerateEtag()}\"",
             JournalBatchNumber = GetString(body, "JournalBatchNumber"),
@@ -103,17 +100,39 @@ public class D365MockJournalService : IJournalService
     private static string GenerateEtag() =>
         Convert.ToBase64String(Guid.NewGuid().ToByteArray());
 
-    private static string GetString(JsonElement el, string property, string defaultValue = "") =>
-        el.TryGetProperty(property, out var val) && val.ValueKind == JsonValueKind.String
-            ? val.GetString() ?? defaultValue
-            : defaultValue;
+    private static string GetString(JsonElement el, string property, string defaultValue = "")
+    {
+        if (el.ValueKind == JsonValueKind.Object) {
+            return el.TryGetProperty(property, out var val) && val.ValueKind == JsonValueKind.String
+                ? val.GetString() ?? defaultValue
+                : defaultValue;
+        }
+        else if (el.ValueKind == JsonValueKind.Array) {
+            return el[0].TryGetProperty(property, out var val) && val.ValueKind == JsonValueKind.String
+                ? val.GetString() ?? defaultValue
+                : defaultValue;
+        }
+        else return defaultValue;
+    }
 
     private static decimal GetDecimal(JsonElement el, string property, decimal defaultValue = 0m)
     {
-        if (el.TryGetProperty(property, out var val) &&
-            val.ValueKind == JsonValueKind.Number &&
-            val.TryGetDecimal(out var d))
-            return d;
+        if (el.ValueKind == JsonValueKind.Object) {
+
+            if (el.TryGetProperty(property, out var val) &&
+                val.ValueKind == JsonValueKind.Number &&
+                val.TryGetDecimal(out var d))
+                return d;
+        }
+        else if (el.ValueKind == JsonValueKind.Array) {
+
+            if (el[0].TryGetProperty(property, out var val) &&
+                val.ValueKind == JsonValueKind.Number &&
+                val.TryGetDecimal(out var d))
+                return d;
+        }
+        else return defaultValue;
+
         return defaultValue;
     }
 }
