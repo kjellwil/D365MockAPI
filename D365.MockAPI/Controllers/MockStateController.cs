@@ -11,28 +11,36 @@ using Microsoft.AspNetCore.Mvc;
 public class MockStateController : ControllerBase
 {
     private readonly IMockStateService _stateService;
+    private readonly IJournalStorageService _journalStorage;
 
-    public MockStateController(IMockStateService stateService)
+    public MockStateController(IMockStateService stateService, IJournalStorageService journalStorage)
     {
         _stateService = stateService;
+        _journalStorage = journalStorage;
     }
 
-    /// <summary>Hent gjeldende mock-tilstand og kall-logg.</summary>
-    /// <remarks>
-    /// Returnerer <c>FailAllCalls</c>, <c>FailNextCall</c>, totalt antall kall,
-    /// tidspunkt for siste kall og de siste 100 innkommende kallene (nyeste først).
-    /// </remarks>
+    /// <summary>Hent gjeldende mock-tilstand, kall-logg og journaler.</summary>
     [HttpGet]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    public IActionResult GetState() =>
-        Ok(new { state = _stateService.GetState(), callLog = _stateService.GetCallLog() });
+    public IActionResult GetState()
+    {
+        var (headers, lines) = _journalStorage.GetAll();
+        return Ok(new
+        {
+            state = _stateService.GetState(),
+            callLog = _stateService.GetCallLog(),
+            journalHeaders = headers,
+            journalLines = lines
+        });
+    }
 
-    /// <summary>Full reset: nullstill alle feiltriggere, tellere og kall-logg.</summary>
+    /// <summary>Full reset: nullstill alle feiltriggere, tellere, kall-logg og journaler.</summary>
     [HttpDelete]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public IActionResult ResetAll()
     {
         _stateService.ResetAll();
+        _journalStorage.Clear();
         return Ok(new { message = "All state reset.", state = _stateService.GetState() });
     }
 

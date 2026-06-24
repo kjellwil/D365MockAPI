@@ -11,15 +11,18 @@ public class D365MockJournalService : IJournalService
 
     private readonly IMockRequestLogger _requestLogger;
     private readonly IMockStateService _stateService;
+    private readonly IJournalStorageService _journalStorage;
     private readonly IConfiguration _configuration;
 
     public D365MockJournalService(
         IMockRequestLogger requestLogger,
         IMockStateService stateService,
+        IJournalStorageService journalStorage,
         IConfiguration configuration)
     {
         _requestLogger = requestLogger;
         _stateService = stateService;
+        _journalStorage = journalStorage;
         _configuration = configuration;
     }
 
@@ -52,6 +55,7 @@ public class D365MockJournalService : IJournalService
             TotalCredit = 0m
         };
 
+        _journalStorage.AddHeader(response);
         _stateService.RecordCall("POST /data/LedgerJournalHeaders", 201);
         return response;
     }
@@ -89,6 +93,7 @@ public class D365MockJournalService : IJournalService
             Posted = false
         };
 
+        _journalStorage.AddLine(response);
         _stateService.RecordCall("POST /data/LedgerJournalLines", 201);
         return response;
     }

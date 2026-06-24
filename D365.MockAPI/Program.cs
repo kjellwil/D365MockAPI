@@ -20,6 +20,7 @@ builder.Services.AddControllers()
     });
 
 builder.Services.AddSingleton<IMockStateService, MockStateService>();
+builder.Services.AddSingleton<IJournalStorageService, JournalStorageService>();
 builder.Services.AddSingleton<IMockRequestLogger, NdjsonFileLogger>();
 builder.Services.AddSingleton<ITokenService, MockTokenService>();
 builder.Services.AddSingleton<IJournalService, D365MockJournalService>();
