@@ -1,10 +1,11 @@
-namespace D365.Client;
 
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using D365.Client.Models;
 using Microsoft.Extensions.Options;
+
+namespace D365.Client;
 
 public class D365JournalClient : ID365JournalClient
 {
@@ -16,8 +17,7 @@ public class D365JournalClient : ID365JournalClient
     private string? _accessToken;
     private DateTimeOffset _tokenExpiresAt = DateTimeOffset.MinValue;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
+    private static readonly JsonSerializerOptions JsonOptions = new() {
         PropertyNamingPolicy = null
     };
 
@@ -54,8 +54,7 @@ public class D365JournalClient : ID365JournalClient
             return;
 
         await _tokenLock.WaitAsync(ct);
-        try
-        {
+        try {
             if (_accessToken is not null && DateTimeOffset.UtcNow < _tokenExpiresAt - buffer)
                 return;
 
@@ -64,8 +63,7 @@ public class D365JournalClient : ID365JournalClient
             _tokenExpiresAt = DateTimeOffset.UtcNow.AddSeconds(token.ExpiresIn);
             _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
         }
-        finally
-        {
+        finally {
             _tokenLock.Release();
         }
     }
@@ -75,12 +73,11 @@ public class D365JournalClient : ID365JournalClient
         var tokenUrl = $"https://login.microsoftonline.com/{_options.TenantId}/oauth2/v2.0/token";
         var scope = $"{_options.BaseUrl.TrimEnd('/')}/.default";
 
-        var form = new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["grant_type"]    = "client_credentials",
-            ["client_id"]     = _options.ClientId,
+        var form = new FormUrlEncodedContent(new Dictionary<string, string> {
+            ["grant_type"] = "client_credentials",
+            ["client_id"] = _options.ClientId,
             ["client_secret"] = _options.ClientSecret,
-            ["scope"]         = scope
+            ["scope"] = scope
         });
 
         var response = await _authHttp.PostAsync(tokenUrl, form, ct);
