@@ -120,6 +120,68 @@
     .empty { text-align: center; color: #94a3b8; padding: 40px 0; font-size: 0.9rem; }
 
     .log-count { font-size: 0.75rem; color: #94a3b8; margin-left: 6px; font-weight: 400; }
+
+    /* Collapsible card headers */
+    .card-toggle {
+      display: flex; align-items: center; justify-content: space-between;
+      cursor: pointer; user-select: none; margin-bottom: 16px;
+    }
+    .card-toggle h2 { margin-bottom: 0; }
+    .card-toggle:hover h2 { color: #475569; }
+    .chevron {
+      font-size: 0.75rem; color: #94a3b8;
+      display: inline-block; transition: transform 0.18s;
+      margin-right: 5px;
+    }
+    .chevron.closed { transform: rotate(-90deg); }
+
+    /* Journal grouped view */
+    .journal-header-row { cursor: pointer; }
+    .journal-header-row td {
+      background: #eff6ff;
+      border-top: 2px solid #bfdbfe;
+      border-bottom: 1px solid #bfdbfe;
+      font-weight: 600;
+    }
+    .journal-header-row:hover td { background: #dbeafe; }
+    .journal-header-row td:first-child {
+      border-left: 3px solid #1e40af;
+    }
+    .journal-line-row td {
+      padding-left: 28px;
+      font-size: 0.83rem;
+      color: #334155;
+      border-bottom: 1px solid #f8fafc;
+    }
+    .journal-line-row td:first-child {
+      border-left: 3px solid #bfdbfe;
+      padding-left: 28px;
+    }
+    .journal-orphan-header td {
+      background: #fefce8;
+      border-top: 2px solid #fde047;
+      padding: 6px 14px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #854d0e;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .journal-orphan-row td {
+      background: #fefce8;
+      padding-left: 28px;
+      font-size: 0.83rem;
+      color: #713f12;
+      border-bottom: 1px solid #fef9c3;
+    }
+    .journal-orphan-row td:first-child {
+      border-left: 3px solid #ca8a04;
+      padding-left: 28px;
+    }
+    .amount { text-align: right; font-variant-numeric: tabular-nums; }
+    .posted-yes { color: #15803d; font-size: 0.8rem; }
+    .posted-no  { color: #94a3b8; font-size: 0.8rem; }
+    .batch-num  { font-family: monospace; font-size: 0.9rem; letter-spacing: 0.03em; }
   </style>
 </head>
 <body>
@@ -200,8 +262,11 @@
   </div>
 
   <div class="card">
-    <h2>Kall-logg <span class="log-count" id="log-count"></span></h2>
-    <div class="table-wrap">
+    <div class="card-toggle" onclick="toggleLog()">
+      <h2><span class="chevron" id="log-chevron">▾</span>Kall-logg <span class="log-count" id="log-count"></span></h2>
+      <span style="font-size:0.75rem;color:#94a3b8" id="log-toggle-hint">Klikk for å skjule</span>
+    </div>
+    <div class="table-wrap" id="log-wrap">
       <table>
         <thead>
           <tr>
@@ -217,20 +282,50 @@
     </div>
   </div>
 
+  <div class="card">
+    <h2>Journaler <span class="log-count" id="journal-count"></span></h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Batch #</th>
+            <th>Journalnavn / Linje#</th>
+            <th>Konto</th>
+            <th>Dato</th>
+            <th>Tekst / Beskrivelse</th>
+            <th class="amount">Debet</th>
+            <th class="amount">Kredit</th>
+            <th>Valuta</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="journal-body">
+          <tr><td colspan="9" class="empty">Ingen journaler ennå</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
 </div>
 
 <script src="/js/signalr.min.js"></script>
 <script>
   let logCount = 0;
+  let logCollapsed = false;
+  let journalHeaders  = {};        // keyed by JournalBatchNumber
+  let journalLines    = [];        // all lines in insertion order
+  let collapsedJournals = new Set(); // batch numbers whose lines are hidden
 
   const connection = new signalR.HubConnectionBuilder()
     .withUrl("/hubs/mock-state")
     .withAutomaticReconnect()
     .build();
 
-  connection.on("StateChanged", applyState);
-  connection.on("CallLogged",   onCallLogged);
-  connection.on("FullReset",    onFullReset);
+  connection.on("StateChanged",       applyState);
+  connection.on("CallLogged",         onCallLogged);
+  connection.on("FullReset",          onFullReset);
+  connection.on("JournalHeaderCreated", onJournalHeaderCreated);
+  connection.on("JournalLineCreated",   onJournalLineCreated);
 
   connection.onreconnecting(() => setConn("connecting", "Kobler til på nytt..."));
   connection.onreconnected(()   => setConn("connected",  "Tilkoblet"));
@@ -250,6 +345,7 @@
       .then(r => r.json())
       .then(data => {
         applyState(data.state);
+
         const tbody = document.getElementById("log-body");
         if (data.callLog && data.callLog.length > 0) {
           tbody.innerHTML = "";
@@ -257,6 +353,14 @@
           logCount = data.callLog.length;
           updateLogCount();
         }
+
+        if (data.journalHeaders) {
+          data.journalHeaders.forEach(h => { journalHeaders[h.JournalBatchNumber] = h; });
+        }
+        if (data.journalLines) {
+          journalLines = data.journalLines.slice();
+        }
+        renderJournals();
       });
   }
 
@@ -304,13 +408,150 @@
     return new Date(iso).toLocaleString("no-NO", { dateStyle: "short", timeStyle: "medium" });
   }
 
+  function onJournalHeaderCreated(header) {
+    journalHeaders[header.JournalBatchNumber] = header;
+    renderJournals();
+  }
+
+  function onJournalLineCreated(line) {
+    journalLines.push(line);
+    renderJournals();
+  }
+
+  function renderJournals() {
+    const tbody = document.getElementById("journal-body");
+    const totalHeaders = Object.keys(journalHeaders).length;
+    const totalLines   = journalLines.length;
+
+    if (totalHeaders === 0 && totalLines === 0) {
+      tbody.innerHTML = '<tr><td colspan="9" class="empty">Ingen journaler ennå</td></tr>';
+      document.getElementById("journal-count").textContent = "";
+      return;
+    }
+
+    document.getElementById("journal-count").textContent =
+      `(${totalHeaders} header${totalHeaders !== 1 ? "s" : ""}, ${totalLines} linje${totalLines !== 1 ? "r" : ""})`;
+
+    const linesByBatch = {};
+    const orphanLines  = [];
+    for (const line of journalLines) {
+      if (journalHeaders[line.JournalBatchNumber]) {
+        (linesByBatch[line.JournalBatchNumber] ??= []).push(line);
+      } else {
+        orphanLines.push(line);
+      }
+    }
+
+    const rows = [];
+
+    // Grouped headers + their lines
+    for (const [batchNum, header] of Object.entries(journalHeaders)) {
+      rows.push(makeJournalHeaderRow(header));
+      (linesByBatch[batchNum] ?? []).forEach(l => rows.push(makeJournalLineRow(l, false)));
+    }
+
+    // Orphan lines
+    if (orphanLines.length > 0) {
+      const orphanHdr = document.createElement("tr");
+      orphanHdr.className = "journal-orphan-header";
+      orphanHdr.innerHTML = `<td colspan="9">⚠ Foreldreløse linjer (ingen matchende header)</td>`;
+      rows.push(orphanHdr);
+      orphanLines.forEach(l => rows.push(makeJournalLineRow(l, true)));
+    }
+
+    tbody.innerHTML = "";
+    rows.forEach(r => tbody.appendChild(r));
+  }
+
+  function makeJournalHeaderRow(h) {
+    const bn = h.JournalBatchNumber;
+    const collapsed = collapsedJournals.has(bn);
+    const tr = document.createElement("tr");
+    tr.className = "journal-header-row";
+    tr.setAttribute("onclick", `toggleJournal(${JSON.stringify(bn)})`);
+    const posted = h.Posted
+      ? '<span class="posted-yes">✓ Postert</span>'
+      : '<span class="posted-no">Upostert</span>';
+    tr.innerHTML = `
+      <td><span class="chevron${collapsed ? " closed" : ""}" id="chev-${esc(bn)}">▾</span><span class="batch-num">${esc(bn)}</span></td>
+      <td>${esc(h.JournalName)}${h.JournalType ? ' <small style="color:#64748b;font-weight:400">(' + esc(h.JournalType) + ')</small>' : ''}</td>
+      <td colspan="3">${esc(h.Description)}</td>
+      <td class="amount">${fmtAmt(h.TotalDebit)}</td>
+      <td class="amount">${fmtAmt(h.TotalCredit)}</td>
+      <td></td>
+      <td>${posted}${h.NumberOfLines ? ' <small style="color:#94a3b8">(' + h.NumberOfLines + ' linjer)</small>' : ''}</td>
+    `;
+    return tr;
+  }
+
+  function makeJournalLineRow(l, isOrphan) {
+    const bn = l.JournalBatchNumber;
+    const tr = document.createElement("tr");
+    tr.className = isOrphan ? "journal-orphan-row" : "journal-line-row";
+    if (!isOrphan) {
+      tr.setAttribute("data-batch", bn);
+      if (collapsedJournals.has(bn)) tr.style.display = "none";
+    }
+    const batchCell = isOrphan
+      ? `<span class="batch-num" style="opacity:0.6">${esc(bn)}</span>`
+      : "";
+    tr.innerHTML = `
+      <td>${batchCell}</td>
+      <td>${esc(String(l.LineNumber))}</td>
+      <td>${esc(l.LedgerDimensionAccount)}</td>
+      <td>${esc(l.TransDate)}</td>
+      <td>${esc(l.Txt)}</td>
+      <td class="amount">${fmtAmt(l.AmountCurDebit)}</td>
+      <td class="amount">${fmtAmt(l.AmountCurCredit)}</td>
+      <td>${esc(l.CurrencyCode)}</td>
+      <td>${l.Posted ? '<span class="posted-yes">✓</span>' : '<span class="posted-no">—</span>'}</td>
+    `;
+    return tr;
+  }
+
+  function fmtAmt(v) {
+    if (!v && v !== 0) return "";
+    if (v === 0) return "";
+    return v.toLocaleString("no-NO", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function esc(s) {
+    if (!s) return "";
+    return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  }
+
   function onFullReset(state) {
     applyState(state);
     updateStats(0, null, 0, null);
     logCount = 0;
     updateLogCount();
-    const tbody = document.getElementById("log-body");
-    tbody.innerHTML = '<tr><td colspan="3" class="empty">Ingen kall ennå</td></tr>';
+    document.getElementById("log-body").innerHTML =
+      '<tr><td colspan="3" class="empty">Ingen kall ennå</td></tr>';
+
+    journalHeaders    = {};
+    journalLines      = [];
+    collapsedJournals = new Set();
+    renderJournals();
+  }
+
+  function toggleLog() {
+    logCollapsed = !logCollapsed;
+    document.getElementById("log-wrap").style.display = logCollapsed ? "none" : "";
+    document.getElementById("log-chevron").classList.toggle("closed", logCollapsed);
+    document.getElementById("log-toggle-hint").textContent = logCollapsed ? "Klikk for å vise" : "Klikk for å skjule";
+  }
+
+  function toggleJournal(batchNum) {
+    if (collapsedJournals.has(batchNum)) {
+      collapsedJournals.delete(batchNum);
+    } else {
+      collapsedJournals.add(batchNum);
+    }
+    const collapsed = collapsedJournals.has(batchNum);
+    document.querySelectorAll(`tr[data-batch="${CSS.escape(batchNum)}"]`)
+      .forEach(r => r.style.display = collapsed ? "none" : "");
+    const chev = document.getElementById(`chev-${CSS.escape(batchNum)}`);
+    if (chev) chev.classList.toggle("closed", collapsed);
   }
 
   function setFailAll(value) {
